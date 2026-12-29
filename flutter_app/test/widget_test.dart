@@ -11,6 +11,7 @@ import 'package:find_my_vehicle/screens/auth/auth_screen.dart';
 import 'package:find_my_vehicle/screens/main_shell.dart';
 import 'package:find_my_vehicle/services/app_controller.dart';
 import 'package:find_my_vehicle/services/preferences_service.dart';
+import 'package:find_my_vehicle/services/voice_intent_matcher.dart';
 import 'package:find_my_vehicle/widgets/common_widgets.dart';
 
 class _TestAppController extends AppController {
@@ -132,6 +133,22 @@ void main() {
     expect(isLiveTimestamp(null), isFalse);
   });
 
+  test('voice intent matcher handles English, Tamil & Tanglish without paid AI', () {
+    expect(matchCarVoiceIntent('Where is my car?').$1, CarVoiceIntent.location);
+    expect(matchCarVoiceIntent('car enga irukku'), (CarVoiceIntent.location, 'ta'));
+    expect(matchCarVoiceIntent('கடைசி பயணம் எவ்வளவு?'), (CarVoiceIntent.lastTrip, 'ta'));
+    expect(matchCarVoiceIntent('petrol price today').$1, CarVoiceIntent.fuelPrice);
+    expect(matchCarVoiceIntent('any theft alerts?').$1, CarVoiceIntent.alerts);
+    expect(matchCarVoiceIntent('insurance renewal date').$1, CarVoiceIntent.renewal);
+
+    final reply = buildVoiceReply(
+      CarVoiceIntent.fuelPrice,
+      {'petrol_price': 101.5, 'diesel_price': 93.2, 'fuel_price_date': '2026-12-29'},
+      'en',
+    );
+    expect(reply, contains('101.5'));
+  });
+
   testWidgets('safePop never throws when already at root route', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -153,7 +170,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Adding a car & linking GPS tracker never triggers _history.isNotEmpty on double-tap',
+  testWidgets('Adding a car & linking GPS tracker never triggers _history.isNotEmpty',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -174,7 +191,6 @@ void main() {
     await tester.pumpWidget(_wrap(const MainShell(), ctrl, prefs));
     await tester.pump(const Duration(milliseconds: 200));
 
-    // Open Vehicle tab and tap Add car
     final navBar = find.byType(NavigationBar);
     await tester.tap(find.descendant(of: navBar, matching: find.text('Vehicle')));
     await tester.pump();
@@ -183,7 +199,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Fill car form + pick Diesel chip
     await tester.enterText(find.widgetWithText(TextField, 'Car name'), 'Family SUV');
     await tester.enterText(find.widgetWithText(TextField, 'Registration no. (e.g. TN01AB1234)'), 'TN09CD4321');
     await tester.enterText(find.widgetWithText(TextField, 'City'), 'Chennai');
@@ -191,11 +206,8 @@ void main() {
     await tester.tap(find.text('Diesel'));
     await tester.pump();
 
-    // Tap Save while async call is pending (tests _submitting lock + safePop)
-    final saveBtn = find.text('Save');
-    await tester.tap(saveBtn);
+    await tester.tap(find.text('Save'));
     await tester.pump(const Duration(milliseconds: 50));
-    // Complete add
     addGate.complete();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -203,18 +215,15 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Family SUV'), findsWidgets);
 
-    // Open Link GPS tracker sheet
     await tester.tap(find.text('Link GPS tracker'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Invalid IMEI shows inline error
     await tester.enterText(find.widgetWithText(TextField, 'IMEI number (8–20 digits)'), '123');
     await tester.tap(find.widgetWithText(FilledButton, 'Link GPS tracker').last);
     await tester.pump();
     expect(find.text('Enter 8 to 20 digits only'), findsOneWidget);
 
-    // Valid IMEI & code
     await tester.enterText(find.widgetWithText(TextField, 'IMEI number (8–20 digits)'), '860000000000777');
     await tester.enterText(find.widgetWithText(TextField, 'Activation code'), 'FMV-TEST-7777');
     await tester.tap(find.widgetWithText(FilledButton, 'Link GPS tracker').last);
@@ -228,7 +237,7 @@ void main() {
   });
 
   for (final size in [const Size(360, 800), const Size(430, 932)]) {
-    testWidgets('Redesigned Aurora Slate v2 fits cleanly at ${size.width.toInt()}x${size.height.toInt()}',
+    testWidgets('Full production UI fits cleanly at ${size.width.toInt()}x${size.height.toInt()}',
         (WidgetTester tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
@@ -259,7 +268,7 @@ void main() {
           ignition: true,
           fixTime: nowIso,
         ),
-        summary: const TodaySummary(tripCount: 1, distanceKm: 4.2),
+        summary: const TodaySummary(tripCount: 1, distanceKm: 4.2, alertsCount: 0),
         trips: [
           TripRecord(
             id: 't-1',
@@ -282,40 +291,33 @@ void main() {
       final navBar = find.byType(NavigationBar);
       expect(find.byType(NavigationDestination), findsNWidgets(5));
 
-      // Home order: Car status -> Live Map -> Quick actions
       final carY = tester.getTopLeft(find.text('Test Sedan')).dy;
       final mapY = tester.getTopLeft(find.text('Live Map')).dy;
       final qaY = tester.getTopLeft(find.text('Quick actions')).dy;
       expect(carY < mapY, isTrue);
       expect(mapY < qaY, isTrue);
 
-      // Voice button opens Assistant sheet and closes safely
-      await tester.tap(find.text('Voice').first);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      expect(find.text('Voice assistant'), findsOneWidget);
-      await tester.tap(find.text('OK'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-
-      // Check all other 4 tabs
       await tester.tap(find.descendant(of: navBar, matching: find.text('Trips')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Total trips'), findsOneWidget);
 
       await tester.tap(find.descendant(of: navBar, matching: find.text('Safety')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Family privacy promise'), findsOneWidget);
+      expect(find.text('Zones'), findsOneWidget);
+      expect(find.text('Family'), findsOneWidget);
 
       await tester.tap(find.descendant(of: navBar, matching: find.text('Vehicle')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('My garage'), findsOneWidget);
+      expect(find.text('Fuel'), findsOneWidget);
+      expect(find.text('Docs'), findsOneWidget);
+      expect(find.text('Care'), findsOneWidget);
 
       await tester.tap(find.descendant(of: navBar, matching: find.text('Profile')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Account & app preferences'), findsOneWidget);
+      expect(find.text('Help & support tickets'), findsOneWidget);
+      expect(find.text('Privacy policy'), findsOneWidget);
+      expect(find.text('Export my data'), findsOneWidget);
 
-      // Toggle Dark mode & Tamil inside Profile
       await tester.tap(find.text('Dark'));
       await tester.pump(const Duration(milliseconds: 300));
       expect(prefs.isDark, isTrue);

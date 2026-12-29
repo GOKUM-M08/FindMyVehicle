@@ -88,8 +88,16 @@ class ApiClient {
     );
   }
 
-  Future<dynamic> delete(String path) {
-    return _send(() => _client.delete(_uri(path), headers: _headers()));
+  Future<dynamic> put(String path, {Map<String, dynamic>? body}) {
+    return _send(
+      () => _client.put(_uri(path), headers: _headers(), body: body == null ? null : jsonEncode(body)),
+    );
+  }
+
+  Future<dynamic> delete(String path, {Map<String, dynamic>? body}) {
+    return _send(
+      () => _client.delete(_uri(path), headers: _headers(), body: body == null ? null : jsonEncode(body)),
+    );
   }
 
   Future<dynamic> _send(Future<http.Response> Function() request) async {

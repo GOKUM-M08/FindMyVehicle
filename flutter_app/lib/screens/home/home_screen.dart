@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/aurora_theme.dart';
 import '../../core/utils/safe_nav.dart';
@@ -332,6 +333,29 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          if (hasFix) ...[
+            Material(
+              color: c.surface.withValues(alpha: 0.94),
+              shape: CircleBorder(side: BorderSide(color: c.border)),
+              child: IconButton(
+                tooltip: s.isTamil ? 'இடத்தைப் பகிர்' : 'Share location',
+                constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.share_location_rounded, size: 18, color: c.teal),
+                onPressed: () {
+                  final lat = live!.latitude!.toStringAsFixed(5);
+                  final lon = live.longitude!.toStringAsFixed(5);
+                  final name = ctrl.selectedVehicle?.name ?? s.appName;
+                  SharePlus.instance.share(
+                    ShareParams(
+                      text: '$name location snapshot: $lat, $lon (https://www.openstreetmap.org/?mlat=$lat&mlon=$lon#map=16/$lat/$lon)',
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
           Material(
             color: c.surface.withValues(alpha: 0.94),
             shape: CircleBorder(side: BorderSide(color: c.border)),
@@ -420,6 +444,15 @@ class HomeScreen extends StatelessWidget {
     final tripsText = summary == null
         ? s.notAvailable
         : s.tripsCountValue(summary.tripCount, summary.distanceKm);
+    final fuelText = summary?.fuelCostEstimate != null
+        ? '₹${summary!.fuelCostEstimate!.toStringAsFixed(0)}'
+        : s.notAvailable;
+    final alertsText = summary?.alertsCount != null
+        ? '${summary!.alertsCount}'
+        : s.notAvailable;
+    final renewalText = (summary?.nextRenewal != null && summary!.nextRenewal!.isNotEmpty)
+        ? summary.nextRenewal!
+        : s.notAvailable;
 
     return Column(
       children: [
@@ -442,8 +475,8 @@ class HomeScreen extends StatelessWidget {
                 c,
                 icon: Icons.local_gas_station_rounded,
                 title: s.fuelCost,
-                value: s.notAvailable,
-                note: s.estimatePhase3,
+                value: fuelText,
+                note: s.isTamil ? 'மதிப்பீடு' : 'Estimate',
                 accent: c.teal,
                 onTap: () => onNavigateTab(3),
               ),
@@ -458,8 +491,8 @@ class HomeScreen extends StatelessWidget {
                 c,
                 icon: Icons.notifications_none_rounded,
                 title: s.alerts,
-                value: s.notAvailable,
-                note: s.phase2Label,
+                value: alertsText,
+                note: s.isTamil ? 'படிக்காதவை' : 'Unread',
                 accent: c.amber,
                 onTap: () => onNavigateTab(2),
               ),
@@ -470,8 +503,8 @@ class HomeScreen extends StatelessWidget {
                 c,
                 icon: Icons.event_available_rounded,
                 title: s.nextRenewal,
-                value: s.notAvailable,
-                note: s.phase3Label,
+                value: renewalText,
+                note: s.isTamil ? 'ஆவணம்' : 'Renewal',
                 accent: c.primary,
                 onTap: () => onNavigateTab(3),
               ),
