@@ -1,0 +1,16 @@
+# Find My Vehicle — Blockers (Needs Key, Payment, or Hardware)
+
+These items **cannot** be completed or verified solely in software on this PC. Everything that can be safely built and tested in simulation is finished; nothing is faked.
+
+| ID | Item | What Is Needed | Current Honest App Behavior |
+|---|---|---|---|
+| B-01 | **JDK 17 for local Android APK builds** | Install Eclipse Temurin JDK 17 (or point to Android Studio JDK 17) and run `flutter config --jdk-dir="C:\Path\To\jdk-17"` | `flutter doctor` currently flags `jdk-25.0.4.7-hotspot`. Gradle already targets Java 17. |
+| B-02 | **Signed release keystore** | Run `keytool -genkey ...` locally and create `flutter_app/android/key.properties` from `key.properties.example` (never commit either file) | Release build falls back gracefully or errors safely when building unsigned distribution. |
+| B-03 | **Live Supabase project & migrations** | Create new Supabase project (do not reuse Find My Bus), run `database/schema.sql` and `database/migrations/*.sql` in order, put URL + service_role key in `backend/.env` | All SQL + RLS + backend JWKS verification are ready and tested locally in simulation. |
+| B-04 | **Live Firebase FCM (push & voice alerts when app closed)** | Create new Firebase project, place `google-services.json` locally in `flutter_app/android/app/`, place service account JSON path in `backend/.env` (`FIREBASE_CREDENTIALS`), record real Tamil/English voice clips if desired | Backend FCM sender + versioned channels + chime generator are ready and tested with mocked transport. |
+| B-05 | **Daily Indian fuel price API key** | Pick a provider from [docs/fuel_price_api_comparison.md](docs/fuel_price_api_comparison.md) (no scraping), create an API key, set `FUEL_PRICE_API_KEY` and `FUEL_PRICE_PROVIDER` in `backend/.env` | Backend serves last saved DB price with date, or `null` (`"Not available"`) until configured. Never fakes prices. |
+| B-06 | **Crash reporting DSN (optional, Sentry / Crashlytics)** | Create free-tier Sentry project or enable Firebase Crashlytics and pass `SENTRY_DSN` via env / `--dart-define` | `CrashReporter` logs redacted errors locally until a real DSN is supplied. |
+| B-07 | **Real GPS tracker verification & Traccar dual-forward relay** | Confirm tracker server settings with seller first; verify decoded packet fields (ignition, power cut, tamper, driving alarms, relay commands) in Traccar; deploy dual-forward relay with backup & rollback per [docs/traccar_relay_plan.md](docs/traccar_relay_plan.md) | Untouched by design. App displays `"Not available"` for any field the tracker does not send. |
+| B-08 | **Fuel tank level % & fault codes (DTCs)** | Requires external fuel level sensor and/or OBD-II/CAN interface compatible with the car | App shows `"Not available"` cleanly (hidden from gauges if absent). |
+| B-09 | **Remote engine cut-off relay** | Requires external 12V/24V relay fitted by a qualified installer + bench-relay test before any vehicle install | **Switched OFF** (`ENGINE_CUTOFF_ENABLED=false`) and hidden in release builds until tested on a real bench relay. |
+| B-10 | **Real Android phone & road test** | Install signed/debug APK on a physical Android phone and drive with a live tracker | All automated backend, Flutter, and simulator tests pass; real-device tests still required. |

@@ -1,0 +1,10 @@
+# Copy to flutter_app/android/key.properties to build a SIGNED release APK/AAB.
+# NEVER commit key.properties or your .jks keystore file!
+#
+# Generate a keystore once with JDK 17 keytool:
+#   keytool -genkey -v -keystore ~/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+
+storePassword=REPLACE_WITH_STORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=upload
+storeFile=C:/path/to/upload-keystore.jks
