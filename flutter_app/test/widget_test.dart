@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:find_my_vehicle/core/theme/aurora_theme.dart';
 import 'package:find_my_vehicle/core/utils/safe_nav.dart';
 import 'package:find_my_vehicle/core/utils/time_utils.dart';
 import 'package:find_my_vehicle/models/vehicle_models.dart';
 import 'package:find_my_vehicle/screens/auth/auth_screen.dart';
+import 'package:find_my_vehicle/screens/home/all_cars_map_screen.dart';
 import 'package:find_my_vehicle/screens/main_shell.dart';
 import 'package:find_my_vehicle/services/app_controller.dart';
 import 'package:find_my_vehicle/services/preferences_service.dart';
@@ -17,19 +19,23 @@ import 'package:find_my_vehicle/widgets/common_widgets.dart';
 class _TestAppController extends AppController {
   List<Vehicle> _items;
   final VehicleLiveState? _live;
+  final Map<String, VehicleLiveState> _liveByVehicle;
   final TodaySummary? _summary;
   final List<TripRecord> _trips;
   final Completer<void>? pendingAddGate;
   final Completer<void>? pendingLinkGate;
+  int refreshAllLiveCount = 0;
 
   _TestAppController({
     required List<Vehicle> vehicles,
     this._live,
+    Map<String, VehicleLiveState>? liveByVehicle,
     this._summary,
     this._trips = const [],
     this.pendingAddGate,
     this.pendingLinkGate,
-  }) : _items = List<Vehicle>.from(vehicles);
+  })  : _items = List<Vehicle>.from(vehicles),
+        _liveByVehicle = liveByVehicle ?? const {};
 
   @override
   bool get authReady => true;
@@ -46,6 +52,9 @@ class _TestAppController extends AppController {
   @override
   VehicleLiveState? get liveState => _live;
   @override
+  Map<String, VehicleLiveState> get liveStatesByVehicle =>
+      Map<String, VehicleLiveState>.unmodifiable(_liveByVehicle);
+  @override
   TodaySummary? get todaySummary => _summary;
   @override
   List<TripRecord> get trips => _trips;
@@ -56,6 +65,11 @@ class _TestAppController extends AppController {
   Future<void> refreshVehicleDetails({bool silent = false}) async {}
   @override
   Future<void> refreshLiveOnly() async {}
+  @override
+  Future<void> refreshAllLiveStates({bool notify = true}) async {
+    refreshAllLiveCount += 1;
+    if (notify) notifyListeners();
+  }
 
   @override
   Future<String?> addVehicle({
@@ -123,6 +137,7 @@ void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
     VehicleMapCard.disableNetworkTilesForTest = true;
+    SharedPreferences.setMockInitialValues({});
   });
 
   test('isLiveTimestamp accepts fresh UTC and rejects stale >60s', () {
@@ -291,11 +306,13 @@ void main() {
       final navBar = find.byType(NavigationBar);
       expect(find.byType(NavigationDestination), findsNWidgets(5));
 
-      final carY = tester.getTopLeft(find.text('Test Sedan')).dy;
+      final carY = tester.getTopLeft(find.text('Test Sedan').first).dy;
       final mapY = tester.getTopLeft(find.text('Live Map')).dy;
       final qaY = tester.getTopLeft(find.text('Quick actions')).dy;
       expect(carY < mapY, isTrue);
       expect(mapY < qaY, isTrue);
+      expect(find.text('View on map'), findsOneWidget);
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
 
       await tester.tap(find.descendant(of: navBar, matching: find.text('Trips')));
       await tester.pump(const Duration(milliseconds: 300));
@@ -341,5 +358,172 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Welcome back'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  test('partitionVehiclesForMap gives no marker to unlinked or coordinate-less cars', () {
+    const v1 = Vehicle(id: 'v1', name: 'Swift', imei: '860000000001111');
+    const v2 = Vehicle(id: 'v2', name: 'Creta', imei: '860000000002222');
+    const v3 = Vehicle(id: 'v3', name: 'Unlinked Car');
+    final liveMap = <String, VehicleLiveState>{
+      'v1': const VehicleLiveState(
+        vehicleId: 'v1',
+        linked: true,
+        isLive: true,
+        status: 'moving',
+        latitude: 13.04,
+        longitude: 80.23,
+        speedKmh: 40,
+      ),
+      'v2': const VehicleLiveState(
+        vehicleId: 'v2',
+        linked: true,
+        isLive: false,
+        status: 'offline',
+      ),
+      // Even if a rogue live entry existed for an unlinked car, ignore it!
+      'v3': const VehicleLiveState(
+        vehicleId: 'v3',
+        linked: false,
+        isLive: true,
+        status: 'moving',
+        latitude: 12.97,
+        longitude: 77.59,
+      ),
+    };
+
+    final (located, unlocated) = partitionVehiclesForMap([v1, v2, v3], liveMap);
+    expect(located.map((e) => e.$1.id).toList(), ['v1']);
+    expect(unlocated.map((e) => e.id).toList(), ['v2', 'v3']);
+  });
+
+  testWidgets('AllCarsMapScreen shows markers, tap details, unlocated list, OSM attribution & stops refresh on close',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final ctrl = _TestAppController(
+      vehicles: const [
+        Vehicle(id: 'v1', name: 'City Sedan', regNumber: 'TN01AA1111', imei: '860000000001001'),
+        Vehicle(id: 'v2', name: 'Highway SUV', regNumber: 'TN02BB2222', imei: '860000000002002'),
+        Vehicle(id: 'v3', name: 'Spare Hatch'),
+      ],
+      liveByVehicle: {
+        'v1': VehicleLiveState(
+          vehicleId: 'v1',
+          linked: true,
+          isLive: true,
+          status: 'moving',
+          latitude: 13.0418,
+          longitude: 80.2341,
+          speedKmh: 48,
+          fixTime: nowIso,
+        ),
+        'v2': VehicleLiveState(
+          vehicleId: 'v2',
+          linked: true,
+          isLive: true,
+          status: 'parked',
+          latitude: 13.0827,
+          longitude: 80.2707,
+          speedKmh: 0,
+          fixTime: nowIso,
+        ),
+      },
+    );
+    final prefs = AppPreferences();
+
+    await tester.pumpWidget(
+      _wrap(
+        const AllCarsMapScreen(refreshInterval: Duration(milliseconds: 200)),
+        ctrl,
+        prefs,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('All cars map'), findsOneWidget);
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+    expect(find.text('City Sedan'), findsOneWidget);
+    expect(find.text('Highway SUV'), findsOneWidget);
+    expect(find.text('Spare Hatch'), findsOneWidget);
+    expect(find.text('No location yet'), findsOneWidget);
+    expect(find.text('2 on map'), findsOneWidget);
+
+    // Tap marker to see reg number, status, speed & updated time
+    await tester.tap(find.text('Highway SUV'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('TN02BB2222'), findsOneWidget);
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.text('0 km/h'), findsOneWidget);
+
+    // Auto-refresh fires while open
+    await tester.pump(const Duration(milliseconds: 450));
+    final countBeforeClose = ctrl.refreshAllLiveCount;
+    expect(countBeforeClose >= 2, isTrue);
+
+    // Close / unmount screen -> auto-refresh MUST stop
+    await tester.pumpWidget(_wrap(const SizedBox.shrink(), ctrl, prefs));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(ctrl.refreshAllLiveCount, equals(countBeforeClose));
+  });
+
+  testWidgets('AllCarsMapScreen works in Tamil & Dark mode and handles single car + View on map navigation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final ctrl = _TestAppController(
+      vehicles: const [
+        Vehicle(id: 'v1', name: 'Solo Car', regNumber: 'TN07CC3333', imei: '860000000003003'),
+      ],
+      liveByVehicle: {
+        'v1': VehicleLiveState(
+          vehicleId: 'v1',
+          linked: true,
+          isLive: true,
+          status: 'offline',
+          latitude: 13.05,
+          longitude: 80.25,
+          fixTime: nowIso,
+        ),
+      },
+    );
+    final prefs = AppPreferences();
+    await prefs.setDarkMode(true);
+    await prefs.setLanguage('ta');
+
+    await tester.pumpWidget(_wrap(const MainShell(), ctrl, prefs));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('வரைபடத்தில் பார்'), findsOneWidget);
+    await tester.tap(find.text('வரைபடத்தில் பார்'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('அனைத்து கார்கள் வரைபடம்'), findsOneWidget);
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+    expect(find.text('Solo Car'), findsOneWidget);
+
+    await tester.tap(find.text('Solo Car'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('TN07CC3333'), findsOneWidget);
+    expect(find.text('ஆஃப்லைன்'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Pop screen cleanly to stop its auto-refresh timer
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('அனைத்து கார்கள் வரைபடம்'), findsNothing);
   });
 }

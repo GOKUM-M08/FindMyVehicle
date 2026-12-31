@@ -73,6 +73,22 @@ class AppStrings {
       : 'Waiting for first location from your GPS tracker.';
   String get coordsLabel => isTamil ? 'ஆயத்தொலைவு' : 'Coords';
   String get refreshMap => isTamil ? 'புதுப்பி' : 'Refresh';
+  String get viewOnMap => isTamil ? 'வரைபடத்தில் பார்' : 'View on map';
+  String get allCarsMapTitle => isTamil ? 'அனைத்து கார்கள் வரைபடம்' : 'All cars map';
+  String get noLocationYet => isTamil ? 'இன்னும் இடம் இல்லை' : 'No location yet';
+  String get stoppedStatus => isTamil ? 'நிறுத்தப்பட்டது' : 'Stopped';
+  String get fitAllCars => isTamil ? 'அனைத்தும்' : 'Fit all';
+  String get regNoShort => isTamil ? 'பதிவு எண்' : 'Reg no.';
+  String get osmAttribution => '© OpenStreetMap contributors';
+  String get noCarsWithLocationTitle =>
+      isTamil ? 'இன்னும் எந்த காருக்கும் இடம் இல்லை' : 'No car locations yet';
+  String get noCarsWithLocationBody => isTamil
+      ? 'GPS டிராக்கர்கள் இடத் தகவலை அனுப்பியவுடன் அவை இங்கே தோன்றும். போலி இடங்கள் காட்டப்படாது.'
+      : 'Cars appear on the map once their GPS tracker sends a real location. No fake positions are shown.';
+  String carsOnMapCount(int count) =>
+      isTamil ? '$count வரைபடத்தில்' : '$count on map';
+  String get setActiveCar => isTamil ? 'இந்த காரைத் தேர்ந்தெடு' : 'Select this car';
+  String get noLocationCarsTitle => isTamil ? 'இடம் இல்லாத கார்கள்' : 'Without location yet';
 
   // Quick actions
   String get quickActions => isTamil ? 'விரைவு செயல்கள்' : 'Quick actions';

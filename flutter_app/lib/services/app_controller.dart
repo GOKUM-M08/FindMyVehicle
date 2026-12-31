@@ -23,6 +23,7 @@ class AppController extends ChangeNotifier {
   List<Vehicle> _vehicles = [];
   String? _selectedVehicleId;
   VehicleLiveState? _liveState;
+  Map<String, VehicleLiveState> _liveStatesByVehicle = {};
   TodaySummary? _todaySummary;
   List<TripRecord> _trips = [];
 
@@ -45,6 +46,8 @@ class AppController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   List<Vehicle> get vehicles => List.unmodifiable(_vehicles);
   VehicleLiveState? get liveState => _liveState;
+  Map<String, VehicleLiveState> get liveStatesByVehicle =>
+      Map.unmodifiable(_liveStatesByVehicle);
   TodaySummary? get todaySummary => _todaySummary;
   List<TripRecord> get trips => List.unmodifiable(_trips);
 
@@ -103,6 +106,7 @@ class AppController extends ChangeNotifier {
     _vehicles = [];
     _selectedVehicleId = null;
     _liveState = null;
+    _liveStatesByVehicle = {};
     _todaySummary = null;
     _trips = [];
     _stopPolling();
@@ -202,14 +206,18 @@ class AppController extends ChangeNotifier {
           .map((e) => Vehicle.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
       _vehicles = list;
+      final validIds = list.map((v) => v.id).toSet();
+      _liveStatesByVehicle.removeWhere((id, _) => !validIds.contains(id));
       _isOffline = false;
       if (_vehicles.isNotEmpty) {
         if (_selectedVehicleId == null || !_vehicles.any((v) => v.id == _selectedVehicleId)) {
           _selectedVehicleId = _vehicles.first.id;
         }
         await refreshVehicleDetails(silent: true);
+        await refreshAllLiveStates(notify: false);
       } else {
         _liveState = null;
+        _liveStatesByVehicle = {};
         _todaySummary = null;
         _trips = [];
       }
@@ -234,7 +242,9 @@ class AppController extends ChangeNotifier {
       final summaryJson = await api.get('/api/vehicles/${v.id}/summary');
       final tripsJson = await api.get('/api/vehicles/${v.id}/trips');
 
-      _liveState = VehicleLiveState.fromJson(Map<String, dynamic>.from(liveJson as Map));
+      final liveParsed = VehicleLiveState.fromJson(Map<String, dynamic>.from(liveJson as Map));
+      _liveState = liveParsed;
+      _liveStatesByVehicle[v.id] = liveParsed;
       _todaySummary = TodaySummary.fromJson(Map<String, dynamic>.from(summaryJson as Map));
       _trips = (tripsJson['trips'] as List? ?? [])
           .map((e) => TripRecord.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -255,7 +265,9 @@ class AppController extends ChangeNotifier {
     if (v == null || !_isAuthenticated) return;
     try {
       final liveJson = await api.get('/api/vehicles/${v.id}/live');
-      _liveState = VehicleLiveState.fromJson(Map<String, dynamic>.from(liveJson as Map));
+      final liveParsed = VehicleLiveState.fromJson(Map<String, dynamic>.from(liveJson as Map));
+      _liveState = liveParsed;
+      _liveStatesByVehicle[v.id] = liveParsed;
       _isOffline = false;
       notifyListeners();
     } on ApiException catch (e) {
@@ -264,6 +276,54 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Refreshes live state for every linked vehicle owned by the logged-in user.
+  /// Unlinked cars are skipped so they never receive fake positions.
+  Future<void> refreshAllLiveStates({bool notify = true}) async {
+    if (!_isAuthenticated) return;
+    final linkedVehicles = _vehicles.where((v) => v.isLinked).toList();
+    if (linkedVehicles.isEmpty) {
+      if (notify) notifyListeners();
+      return;
+    }
+
+    bool anyNetworkError = false;
+    final results = await Future.wait(
+      linkedVehicles.map((v) async {
+        try {
+          final liveJson = await api.get('/api/vehicles/${v.id}/live');
+          final state = VehicleLiveState.fromJson(Map<String, dynamic>.from(liveJson as Map));
+          return MapEntry(v.id, state);
+        } on ApiException catch (e) {
+          if (e.kind == ApiExceptionKind.network || e.kind == ApiExceptionKind.timeout) {
+            anyNetworkError = true;
+          }
+          return null;
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+
+    final updated = Map<String, VehicleLiveState>.from(_liveStatesByVehicle);
+    bool updatedAny = false;
+    for (final entry in results) {
+      if (entry != null) {
+        updated[entry.key] = entry.value;
+        if (selectedVehicle?.id == entry.key) {
+          _liveState = entry.value;
+        }
+        updatedAny = true;
+      }
+    }
+    _liveStatesByVehicle = updated;
+    if (updatedAny) {
+      _isOffline = false;
+    } else if (anyNetworkError) {
+      _isOffline = true;
+    }
+    if (notify) notifyListeners();
   }
 
   Future<String?> addVehicle({

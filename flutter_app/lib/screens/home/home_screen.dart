@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/aurora_theme.dart';
 import '../../core/utils/safe_nav.dart';
@@ -10,6 +9,7 @@ import '../../services/app_controller.dart';
 import '../../services/preferences_service.dart';
 import '../../widgets/common_widgets.dart';
 import '../assistant/assistant_sheet.dart';
+import 'all_cars_map_screen.dart';
 
 /// Aurora Slate v2 Home screen (Android portrait, 360–430dp).
 ///
@@ -306,86 +306,25 @@ class HomeScreen extends StatelessWidget {
     AppStrings s,
     AppController ctrl,
   ) {
-    final live = ctrl.liveState;
-    final hasFix = live?.hasCoordinates == true;
+    final states = Map<String, VehicleLiveState>.from(ctrl.liveStatesByVehicle);
+    final selected = ctrl.selectedVehicle;
+    if (selected != null && ctrl.liveState != null) {
+      states.putIfAbsent(selected.id, () => ctrl.liveState!);
+    }
 
-    return VehicleMapCard(
-      liveState: live,
+    return AllCarsMapPreview(
+      vehicles: ctrl.vehicles,
+      liveStates: states,
+      selectedVehicleId: selected?.id,
       colors: c,
       strings: s,
       height: 290,
-      topOverlay: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            decoration: BoxDecoration(
-              color: c.surface.withValues(alpha: 0.94),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: c.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.map_rounded, size: 14, color: c.primary),
-                const SizedBox(width: 5),
-                Text(s.mapLiveTitle, style: c.body(11, weight: FontWeight.w700, color: c.textPrimary)),
-              ],
-            ),
-          ),
-          const Spacer(),
-          if (hasFix) ...[
-            Material(
-              color: c.surface.withValues(alpha: 0.94),
-              shape: CircleBorder(side: BorderSide(color: c.border)),
-              child: IconButton(
-                tooltip: s.isTamil ? 'இடத்தைப் பகிர்' : 'Share location',
-                constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-                padding: EdgeInsets.zero,
-                icon: Icon(Icons.share_location_rounded, size: 18, color: c.teal),
-                onPressed: () {
-                  final lat = live!.latitude!.toStringAsFixed(5);
-                  final lon = live.longitude!.toStringAsFixed(5);
-                  final name = ctrl.selectedVehicle?.name ?? s.appName;
-                  SharePlus.instance.share(
-                    ShareParams(
-                      text: '$name location snapshot: $lat, $lon (https://www.openstreetmap.org/?mlat=$lat&mlon=$lon#map=16/$lat/$lon)',
-                    ),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(width: 6),
-          ],
-          Material(
-            color: c.surface.withValues(alpha: 0.94),
-            shape: CircleBorder(side: BorderSide(color: c.border)),
-            child: IconButton(
-              tooltip: s.refreshMap,
-              constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-              padding: EdgeInsets.zero,
-              icon: Icon(Icons.refresh_rounded, size: 19, color: c.primary),
-              onPressed: ctrl.refreshLiveOnly,
-            ),
-          ),
-        ],
-      ),
-      bottomOverlay: hasFix
-          ? Align(
-              alignment: Alignment.bottomLeft,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: c.surface.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: c.border),
-                ),
-                child: Text(
-                  '${s.coordsLabel}: ${live!.latitude!.toStringAsFixed(4)}, ${live.longitude!.toStringAsFixed(4)}',
-                  style: c.body(11, weight: FontWeight.w600, color: c.textPrimary),
-                ),
-              ),
-            )
-          : null,
+      onRefresh: ctrl.refreshAllLiveStates,
+      onViewFullMap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AllCarsMapScreen()),
+        );
+      },
     );
   }
 

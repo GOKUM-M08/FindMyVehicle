@@ -1,8 +1,10 @@
 """Supabase and Redis clients (reused pattern from reference backend)."""
 
 from typing import Optional
+import httpx
 from redis import Redis
 from supabase import Client, create_client
+from supabase.lib.client_options import SyncClientOptions
 import config
 
 
@@ -56,7 +58,13 @@ class DummyRedis:
 def _build_supabase() -> Optional[Client]:
     if not config.SUPABASE_URL or not config.SUPABASE_SERVICE_ROLE_KEY:
         return None
-    return create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY)
+    http_client = httpx.Client(http2=False, timeout=30.0)
+    options = SyncClientOptions(httpx_client=http_client)
+    return create_client(
+        config.SUPABASE_URL,
+        config.SUPABASE_SERVICE_ROLE_KEY,
+        options=options,
+    )
 
 
 def _build_redis():
