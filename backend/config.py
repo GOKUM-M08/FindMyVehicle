@@ -25,6 +25,7 @@ UPSTASH_REDIS_PORT: int = int(os.getenv("UPSTASH_REDIS_PORT", "6379"))
 UPSTASH_REDIS_TOKEN: str = os.getenv("UPSTASH_REDIS_TOKEN", "").strip()
 
 TRACCAR_FORWARD_SECRET: str = os.getenv("TRACCAR_FORWARD_SECRET", "").strip()
+TRACKER_REPLY_SECRET: str = os.getenv("TRACKER_REPLY_SECRET", "").strip()
 CORS_ORIGINS: list[str] = [
     o.strip()
     for o in os.getenv("CORS_ORIGINS", "*").split(",")

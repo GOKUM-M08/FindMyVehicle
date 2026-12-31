@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+import hmac
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
+import config
 from auth import get_current_user, require_vehicle_owner
 from rate_limit import check_rate_limit
 from services.engine_control import (
@@ -85,13 +89,31 @@ def engine_tracker_reply(
     vehicle_id: str,
     command_id: str,
     body: TrackerReplyRequest,
-    user: dict = Depends(get_current_user),
+    x_tracker_reply_secret: Optional[str] = Header(default=None, alias="X-Tracker-Reply-Secret"),
 ):
-    """Records explicit GPS tracker confirmation reply (required before 'done')."""
-    require_vehicle_owner(vehicle_id, user["id"])
+    """Records explicit GPS tracker confirmation reply (required before 'done').
+
+    Authenticated ONLY by the dedicated TRACKER_REPLY_SECRET webhook header.
+    Normal user Bearer tokens are always refused.
+    """
+    expected = config.TRACKER_REPLY_SECRET
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Tracker reply webhook is not configured on the server.",
+        )
+    provided = (x_tracker_reply_secret or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid tracker reply secret.")
+
     store = get_store()
     cmd = store.get_engine_command(command_id)
     if not cmd or cmd["vehicle_id"] != vehicle_id:
         raise HTTPException(status_code=404, detail="Command not found.")
+    if cmd.get("status") != "pending_reply":
+        raise HTTPException(
+            status_code=409,
+            detail="Only pending commands can receive a tracker reply.",
+        )
     updated = record_tracker_reply(store, command_id, body.reply_text, body.succeeded)
     return updated

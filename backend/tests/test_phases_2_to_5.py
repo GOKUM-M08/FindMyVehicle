@@ -13,11 +13,13 @@ from jose import jwt
 
 TEST_JWT_SECRET = "test-jwt-secret-phases-2-5"
 TEST_FORWARD_SECRET = "test-forward-secret-phases-2-5"
+TEST_REPLY_SECRET = "test-reply-secret-phases-2-5"
 os.environ["ALLOW_LOCAL_TEST_STORE"] = "true"
 os.environ["LOCAL_TEST_AUTH_SECRET"] = TEST_JWT_SECRET
 os.environ["SUPABASE_URL"] = ""
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 os.environ["TRACCAR_FORWARD_SECRET"] = TEST_FORWARD_SECRET
+os.environ["TRACKER_REPLY_SECRET"] = TEST_REPLY_SECRET
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
@@ -62,6 +64,7 @@ def clean_env(monkeypatch):
     monkeypatch.setattr(config, "ALLOW_LOCAL_TEST_STORE", True)
     monkeypatch.setattr(config, "LOCAL_TEST_AUTH_SECRET", TEST_JWT_SECRET)
     monkeypatch.setattr(config, "TRACCAR_FORWARD_SECRET", TEST_FORWARD_SECRET)
+    monkeypatch.setattr(config, "TRACKER_REPLY_SECRET", TEST_REPLY_SECRET)
     monkeypatch.setenv("ENGINE_CUTOFF_ENABLED", "false")
     monkeypatch.setenv("ENGINE_CUTOFF_SIMULATION", "false")
     get_local_test_store().reset()
@@ -354,12 +357,21 @@ def test_phase5_engine_safety_interlocks(client, monkeypatch):
     assert ok.json()["status"] == "pending_reply"
     cmd_id = ok.json()["id"]
 
-    # Becomes "done" ONLY after tracker replies
-    replied = client.post(
+    # Normal user Bearer token CANNOT forge a tracker reply
+    forged = client.post(
         f"/api/vehicles/{vid}/engine/commands/{cmd_id}/reply",
         json={"reply_text": "RELAY_OFF_OK", "succeeded": True},
         headers=owner,
     )
+    assert forged.status_code == 403
+
+    # Becomes "done" ONLY after authenticated tracker webhook replies
+    replied = client.post(
+        f"/api/vehicles/{vid}/engine/commands/{cmd_id}/reply",
+        json={"reply_text": "RELAY_OFF_OK", "succeeded": True},
+        headers={"X-Tracker-Reply-Secret": TEST_REPLY_SECRET},
+    )
+    assert replied.status_code == 200
     assert replied.json()["status"] == "done"
     assert replied.json()["tracker_reply"] == "RELAY_OFF_OK"
 

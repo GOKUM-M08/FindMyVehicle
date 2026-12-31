@@ -155,6 +155,7 @@ def create_ticket(body: TicketCreate, user: dict = Depends(get_current_user)):
             "vehicle_id": body.vehicle_id,
             "subject": body.subject.strip(),
             "message": body.message.strip(),
+            "status": "open",
         },
     )
 
