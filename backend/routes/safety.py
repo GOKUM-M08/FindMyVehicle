@@ -8,7 +8,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from auth import get_current_user, require_vehicle_owner
+from auth import get_current_user, get_verified_email, require_vehicle_owner
 from rate_limit import check_rate_limit
 from store import get_store
 
@@ -179,7 +179,20 @@ def invite_contact(
     if not filtered_types:
         raise HTTPException(status_code=400, detail="Select at least one alert type.")
 
-    return get_store().create_trusted_contact(
+    store = get_store()
+    existing = [
+        c
+        for c in store.list_trusted_contacts(vehicle_id)
+        if str(c.get("contact_email", "")).strip().lower() == email
+        and c.get("status") in ("pending", "accepted")
+    ]
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail="An active or pending invite already exists for this email.",
+        )
+
+    return store.create_trusted_contact(
         {
             "vehicle_id": vehicle_id,
             "owner_id": user["id"],
@@ -205,7 +218,10 @@ def revoke_contact(vehicle_id: str, contact_id: str, user: dict = Depends(get_cu
 
 @router.get("/contacts/invites")
 def my_invites(user: dict = Depends(get_current_user)):
-    invites = get_store().list_invites_for_user(user["id"], user.get("email", ""))
+    verified_email = get_verified_email(user)
+    if not verified_email:
+        return {"invites": []}
+    invites = get_store().list_invites_for_user(user["id"], verified_email)
     # Strip internal owner identifiers for clean privacy.
     safe = [
         {
@@ -216,6 +232,7 @@ def my_invites(user: dict = Depends(get_current_user)):
             "created_at": i.get("created_at"),
         }
         for i in invites
+        if str(i.get("contact_email", "")).strip().lower() == verified_email
     ]
     return {"invites": safe}
 
@@ -230,9 +247,24 @@ def respond_invite(
     row = store.get_trusted_contact(contact_id)
     if not row:
         raise HTTPException(status_code=404, detail="Invite not found.")
-    user_email = str(user.get("email", "")).strip().lower()
-    if row.get("contact_user_id") != user["id"] and str(row.get("contact_email", "")).lower() != user_email:
+
+    verified_email = get_verified_email(user)
+    if not verified_email:
+        raise HTTPException(
+            status_code=403,
+            detail="Please verify your email address before responding to an invite.",
+        )
+
+    invite_email = str(row.get("contact_email") or "").strip().lower()
+    if verified_email != invite_email:
         raise HTTPException(status_code=403, detail="This invite does not belong to you.")
+
+    if row.get("status") != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="This invite is no longer pending and cannot be changed.",
+        )
+
     new_status = "accepted" if body.decision == "accept" else "declined"
     updated = store.update_trusted_contact(
         contact_id,

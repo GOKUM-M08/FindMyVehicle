@@ -25,6 +25,7 @@ from fastapi import Header, HTTPException
 from jose import JWTError, jwt
 
 import config
+from database import supabase
 from store import get_store
 
 ALLOWED_ASYMMETRIC_ALGS: frozenset[str] = frozenset(
@@ -218,11 +219,44 @@ def decode_user_token(token: str) -> dict:
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="Token is missing user id.")
+
+    user_meta = payload.get("user_metadata")
+    meta_verified = user_meta.get("email_verified") if isinstance(user_meta, dict) else None
+    raw_verified = payload.get("email_verified")
+    email_verified = (raw_verified is True) or (meta_verified is True)
+
     return {
         "id": str(user_id),
-        "email": payload.get("email", ""),
+        "email": str(payload.get("email") or "").strip().lower(),
+        "email_verified": email_verified,
         "role": payload.get("role", "authenticated"),
     }
+
+
+def get_verified_email(user: dict) -> Optional[str]:
+    """Return the user's lowercase verified email, or None if unverified.
+
+    When connected to real Supabase, queries auth.admin.get_user_by_id as the
+    authoritative source for `email_confirmed_at`.
+    In offline local test mode (no SUPABASE_URL), requires explicit
+    `email_verified: true` in the signed test token.
+    """
+    if supabase is not None:
+        try:
+            res = supabase.auth.admin.get_user_by_id(user["id"])
+            auth_user = getattr(res, "user", None)
+            confirmed_at = getattr(auth_user, "email_confirmed_at", None)
+            email = getattr(auth_user, "email", None)
+            if confirmed_at and email:
+                return str(email).strip().lower()
+            return None
+        except Exception:
+            return None
+
+    if user.get("email_verified") is True:
+        email = str(user.get("email") or "").strip().lower()
+        return email or None
+    return None
 
 
 def get_current_user(authorization: Optional[str] = Header(None)) -> dict:

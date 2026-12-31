@@ -90,8 +90,20 @@ alter table public.trusted_contacts enable row level security;
 
 create policy "contacts_owner_all"
   on public.trusted_contacts for all
-  using (auth.uid() = owner_id)
-  with check (auth.uid() = owner_id);
+  using (
+    auth.uid() = owner_id
+    and exists (
+      select 1 from public.vehicles v
+      where v.id = trusted_contacts.vehicle_id and v.owner_id = auth.uid()
+    )
+  )
+  with check (
+    auth.uid() = owner_id
+    and exists (
+      select 1 from public.vehicles v
+      where v.id = trusted_contacts.vehicle_id and v.owner_id = auth.uid()
+    )
+  );
 
 create policy "contacts_recipient_select_own"
   on public.trusted_contacts for select
@@ -100,13 +112,9 @@ create policy "contacts_recipient_select_own"
     or lower(contact_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
   );
 
-create policy "contacts_recipient_respond"
-  on public.trusted_contacts for update
-  using (
-    contact_user_id = auth.uid()
-    or lower(contact_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
-  )
-  with check (status in ('accepted', 'declined'));
+-- Accept / decline MUST go only through the FastAPI backend (service_role),
+-- which checks that the logged-in user's verified email matches the invite
+-- and that the invite status is still 'pending'.
 
 create table if not exists public.alerts (
   id uuid primary key default gen_random_uuid(),
@@ -143,7 +151,15 @@ create policy "alerts_owner_update_read"
       where v.id = alerts.vehicle_id and v.owner_id = auth.uid()
     )
   )
-  with check (true);
+  with check (
+    exists (
+      select 1 from public.vehicles v
+      where v.id = alerts.vehicle_id and v.owner_id = auth.uid()
+    )
+  );
+
+revoke update on public.alerts from anon, authenticated;
+grant update (is_read) on public.alerts to authenticated;
 
 -- Accepted trusted contact sees ONLY matching alert rows (snapshot inside alerts.data).
 create policy "alerts_accepted_contact_select"

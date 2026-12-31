@@ -23,6 +23,7 @@ BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
+import auth as auth_module  # noqa: E402
 import config  # noqa: E402
 import store as store_module  # noqa: E402
 from logging_utils import mask_imei, redact_text  # noqa: E402
@@ -31,10 +32,17 @@ from rate_limit import reset_rate_limits  # noqa: E402
 from store import get_local_test_store  # noqa: E402
 
 
-def _hdr(user_id: str, email: str) -> dict[str, str]:
+def _hdr(user_id: str, email: str, email_verified: bool = True) -> dict[str, str]:
     now = int(time.time())
     tok = jwt.encode(
-        {"sub": user_id, "email": email, "role": "authenticated", "iat": now, "exp": now + 3600},
+        {
+            "sub": user_id,
+            "email": email,
+            "email_verified": email_verified,
+            "role": "authenticated",
+            "iat": now,
+            "exp": now + 3600,
+        },
         TEST_JWT_SECRET,
         algorithm="HS256",
     )
@@ -49,6 +57,7 @@ def _fwd_hdr() -> dict[str, str]:
 def clean_env(monkeypatch):
     monkeypatch.setattr(config, "SUPABASE_URL", "")
     monkeypatch.setattr(config, "SUPABASE_SERVICE_ROLE_KEY", "")
+    monkeypatch.setattr(auth_module, "supabase", None)
     monkeypatch.setattr(store_module, "supabase", None)
     monkeypatch.setattr(config, "ALLOW_LOCAL_TEST_STORE", True)
     monkeypatch.setattr(config, "LOCAL_TEST_AUTH_SECRET", TEST_JWT_SECRET)
