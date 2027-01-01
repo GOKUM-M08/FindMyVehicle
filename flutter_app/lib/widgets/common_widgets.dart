@@ -1,9 +1,42 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
+import 'package:url_launcher/url_launcher.dart';
 import '../core/l10n/app_strings.dart';
 import '../core/theme/aurora_theme.dart';
 import '../models/vehicle_models.dart';
+
+/// Clickable OpenStreetMap attribution pill following OSM Tile Usage Policy.
+class OsmAttributionBadge extends StatelessWidget {
+  final AuroraColors colors;
+
+  const OsmAttributionBadge({super.key, required this.colors});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        launchUrl(
+          Uri.parse('https://www.openstreetmap.org/copyright'),
+          mode: LaunchMode.externalApplication,
+        );
+      },
+      child: Container(
+        margin: const EdgeInsets.all(6),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: colors.surface.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: colors.border),
+        ),
+        child: Text(
+          '© OpenStreetMap contributors',
+          style: colors.body(9, weight: FontWeight.w500),
+        ),
+      ),
+    );
+  }
+}
 
 /// Soft rounded card built on Material so ink splashes always render cleanly.
 class AuroraCard extends StatelessWidget {
@@ -411,19 +444,10 @@ class VehicleMapCard extends StatelessWidget {
               ),
           ],
         ),
-        if (!disableNetworkTilesForTest)
-          Align(
-            alignment: Alignment.bottomRight,
-            child: Container(
-              margin: const EdgeInsets.all(6),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: colors.surface.withValues(alpha: 0.8),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text('© OpenStreetMap', style: colors.body(8.5)),
-            ),
-          ),
+        Align(
+          alignment: Alignment.bottomRight,
+          child: OsmAttributionBadge(colors: colors),
+        ),
       ],
     );
 

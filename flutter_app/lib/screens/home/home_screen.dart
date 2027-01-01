@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 import 'package:provider/provider.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/aurora_theme.dart';
@@ -312,9 +314,22 @@ class HomeScreen extends StatelessWidget {
       states.putIfAbsent(selected.id, () => ctrl.liveState!);
     }
 
+    final zoneCircles = ctrl.selectedGeofences
+        .where((g) => g.isActive)
+        .map((g) => CircleMarker(
+              point: LatLng(g.centerLat, g.centerLon),
+              radius: g.radiusM.toDouble(),
+              useRadiusInMeter: true,
+              color: c.primary.withValues(alpha: 0.14),
+              borderColor: c.primary,
+              borderStrokeWidth: 2,
+            ))
+        .toList();
+
     return AllCarsMapPreview(
       vehicles: ctrl.vehicles,
       liveStates: states,
+      circles: zoneCircles,
       selectedVehicleId: selected?.id,
       colors: c,
       strings: s,

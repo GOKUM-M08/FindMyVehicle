@@ -392,3 +392,46 @@ def test_pii_redaction_helper():
     assert "owner@example.com" not in redacted
     assert "860000000004004" not in redacted
     assert mask_imei("860000000004004") == "8600****4004"
+
+
+def test_geofence_radius_max_20km(client):
+    owner = _hdr("gf-owner", "gfowner@example.com")
+    vid = _create_and_link(client, owner, imei="860000000008080")
+
+    # 20,000 m (20 km) and 50 m succeed
+    ok_max = client.post(
+        f"/api/vehicles/{vid}/geofences",
+        json={"name": "City", "center_lat": 13.08, "center_lon": 80.27, "radius_m": 20000},
+        headers=owner,
+    )
+    assert ok_max.status_code == 201
+    gid = ok_max.json()["id"]
+
+    ok_min = client.post(
+        f"/api/vehicles/{vid}/geofences",
+        json={"name": "Gate", "center_lat": 13.08, "center_lon": 80.27, "radius_m": 50},
+        headers=owner,
+    )
+    assert ok_min.status_code == 201
+
+    # > 20,000 m and < 50 m rejected on BOTH create and update
+    assert client.post(
+        f"/api/vehicles/{vid}/geofences",
+        json={"name": "TooBig", "center_lat": 13.08, "center_lon": 80.27, "radius_m": 20001},
+        headers=owner,
+    ).status_code == 422
+    assert client.post(
+        f"/api/vehicles/{vid}/geofences",
+        json={"name": "TooSmall", "center_lat": 13.08, "center_lon": 80.27, "radius_m": 49},
+        headers=owner,
+    ).status_code == 422
+    assert client.patch(
+        f"/api/vehicles/{vid}/geofences/{gid}",
+        json={"radius_m": 20001},
+        headers=owner,
+    ).status_code == 422
+    assert client.patch(
+        f"/api/vehicles/{vid}/geofences/{gid}",
+        json={"radius_m": 15000},
+        headers=owner,
+    ).status_code == 200

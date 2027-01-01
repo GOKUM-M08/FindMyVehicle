@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -7,10 +8,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:find_my_vehicle/core/theme/aurora_theme.dart';
 import 'package:find_my_vehicle/core/utils/safe_nav.dart';
 import 'package:find_my_vehicle/core/utils/time_utils.dart';
+import 'package:find_my_vehicle/models/phase_models.dart';
 import 'package:find_my_vehicle/models/vehicle_models.dart';
 import 'package:find_my_vehicle/screens/auth/auth_screen.dart';
 import 'package:find_my_vehicle/screens/home/all_cars_map_screen.dart';
 import 'package:find_my_vehicle/screens/main_shell.dart';
+import 'package:find_my_vehicle/screens/safety/safety_screen.dart';
 import 'package:find_my_vehicle/services/app_controller.dart';
 import 'package:find_my_vehicle/services/preferences_service.dart';
 import 'package:find_my_vehicle/services/voice_intent_matcher.dart';
@@ -22,6 +25,7 @@ class _TestAppController extends AppController {
   final Map<String, VehicleLiveState> _liveByVehicle;
   final TodaySummary? _summary;
   final List<TripRecord> _trips;
+  final List<GeofenceItem> _geofences;
   final Completer<void>? pendingAddGate;
   final Completer<void>? pendingLinkGate;
   int refreshAllLiveCount = 0;
@@ -32,6 +36,7 @@ class _TestAppController extends AppController {
     Map<String, VehicleLiveState>? liveByVehicle,
     this._summary,
     this._trips = const [],
+    this._geofences = const [],
     this.pendingAddGate,
     this.pendingLinkGate,
   })  : _items = List<Vehicle>.from(vehicles),
@@ -58,6 +63,8 @@ class _TestAppController extends AppController {
   TodaySummary? get todaySummary => _summary;
   @override
   List<TripRecord> get trips => _trips;
+  @override
+  List<GeofenceItem> get selectedGeofences => _geofences;
 
   @override
   Future<void> refreshAll() async {}
@@ -525,5 +532,92 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('அனைத்து கார்கள் வரைபடம்'), findsNothing);
+  });
+
+  test('formatZoneRadius formats metres and kilometres up to 20 km cleanly', () {
+    expect(formatZoneRadius(50), '50 m');
+    expect(formatZoneRadius(300), '300 m');
+    expect(formatZoneRadius(1000), '1 km');
+    expect(formatZoneRadius(2500), '2.5 km');
+    expect(formatZoneRadius(20000), '20 km');
+    expect(formatZoneRadius(20000, isTamil: true), '20 கிமீ');
+  });
+
+  testWidgets('Home map shows all cars, selected car active zone circle & AuthScreen renders logo asset',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final ctrl = _TestAppController(
+      vehicles: const [
+        Vehicle(id: 'v1', name: 'Home Car', imei: '860000000001001'),
+        Vehicle(id: 'v2', name: 'Office Car', imei: '860000000002002'),
+      ],
+      liveByVehicle: {
+        'v1': VehicleLiveState(
+          vehicleId: 'v1',
+          linked: true,
+          isLive: true,
+          status: 'parked',
+          latitude: 13.0418,
+          longitude: 80.2341,
+          speedKmh: 0,
+          fixTime: nowIso,
+        ),
+        'v2': VehicleLiveState(
+          vehicleId: 'v2',
+          linked: true,
+          isLive: true,
+          status: 'moving',
+          latitude: 13.0827,
+          longitude: 80.2707,
+          speedKmh: 35,
+          fixTime: nowIso,
+        ),
+      },
+      geofences: const [
+        GeofenceItem(
+          id: 'gf-active',
+          name: 'Home Zone',
+          centerLat: 13.0418,
+          centerLon: 80.2341,
+          radiusM: 5000,
+          isActive: true,
+          alertOnEnter: true,
+          alertOnExit: true,
+        ),
+        GeofenceItem(
+          id: 'gf-inactive',
+          name: 'Disabled Zone',
+          centerLat: 13.05,
+          centerLon: 80.25,
+          radiusM: 1000,
+          isActive: false,
+          alertOnEnter: true,
+          alertOnExit: true,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_wrap(const MainShell(), ctrl, AppPreferences()));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Office Car'), findsOneWidget);
+    expect(find.byType(OsmAttributionBadge), findsOneWidget);
+    final circleLayer = tester.widget<CircleLayer>(find.byType(CircleLayer));
+    expect(circleLayer.circles.length, 1);
+    expect(circleLayer.circles.first.radius, 5000);
+    expect(tester.takeException(), isNull);
+
+    // Login screen displays the cleaned transparent logo image asset
+    await tester.pumpWidget(_wrap(const AuthScreen(), AppController(), AppPreferences()));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

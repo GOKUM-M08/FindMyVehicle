@@ -42,8 +42,41 @@ class FindMyVehicleApp extends StatelessWidget {
       darkTheme: AuroraTheme.build(true),
       themeMode: prefs.isDark ? ThemeMode.dark : ThemeMode.light,
       home: !ctrl.authReady
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          ? const _SplashScreen()
           : (ctrl.isAuthenticated ? const MainShell() : const AuthScreen()),
+    );
+  }
+}
+
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AuroraColors.of(context);
+    return Scaffold(
+      backgroundColor: c.bg,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset(
+              'assets/images/app_logo_transparent.png',
+              width: 108,
+              height: 108,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(height: 16),
+            Text('Find My Vehicle', style: c.display(20)),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5, color: c.primary),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

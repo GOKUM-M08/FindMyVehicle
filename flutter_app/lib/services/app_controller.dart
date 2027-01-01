@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/config/app_config.dart';
+import '../models/phase_models.dart';
 import '../models/vehicle_models.dart';
 import 'api_client.dart';
 
@@ -26,6 +27,7 @@ class AppController extends ChangeNotifier {
   Map<String, VehicleLiveState> _liveStatesByVehicle = {};
   TodaySummary? _todaySummary;
   List<TripRecord> _trips = [];
+  List<GeofenceItem> _selectedGeofences = [];
 
   AppController({ApiClient? apiClient}) : api = apiClient ?? ApiClient() {
     api.tokenGetter = () => _accessToken;
@@ -50,6 +52,7 @@ class AppController extends ChangeNotifier {
       Map.unmodifiable(_liveStatesByVehicle);
   TodaySummary? get todaySummary => _todaySummary;
   List<TripRecord> get trips => List.unmodifiable(_trips);
+  List<GeofenceItem> get selectedGeofences => List.unmodifiable(_selectedGeofences);
 
   Vehicle? get selectedVehicle {
     if (_vehicles.isEmpty) return null;
@@ -109,6 +112,7 @@ class AppController extends ChangeNotifier {
     _liveStatesByVehicle = {};
     _todaySummary = null;
     _trips = [];
+    _selectedGeofences = [];
     _stopPolling();
   }
 
@@ -190,6 +194,7 @@ class AppController extends ChangeNotifier {
     _liveState = null;
     _todaySummary = null;
     _trips = [];
+    _selectedGeofences = [];
     notifyListeners();
     await refreshVehicleDetails();
   }
@@ -249,6 +254,14 @@ class AppController extends ChangeNotifier {
       _trips = (tripsJson['trips'] as List? ?? [])
           .map((e) => TripRecord.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      try {
+        final gfJson = await api.get('/api/vehicles/${v.id}/geofences');
+        _selectedGeofences = ((gfJson['geofences'] as List?) ?? [])
+            .map((e) => GeofenceItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } catch (_) {
+        // Keep previously loaded zones if geofences endpoint fails temporarily.
+      }
       _isOffline = false;
       _errorMessage = null;
     } on ApiException catch (e) {

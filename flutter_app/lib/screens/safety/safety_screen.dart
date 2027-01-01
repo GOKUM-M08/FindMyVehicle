@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:provider/provider.dart';
@@ -11,6 +12,25 @@ import '../../services/app_controller.dart';
 import '../../services/phase_api.dart';
 import '../../services/preferences_service.dart';
 import '../../widgets/common_widgets.dart';
+
+/// Formats a geofence radius cleanly as metres (< 1 km) or kilometres (>= 1 km).
+String formatZoneRadius(int meters, {bool isTamil = false}) {
+  if (meters >= 1000) {
+    final km = meters / 1000.0;
+    final label = (km % 1 == 0) ? km.toStringAsFixed(0) : km.toStringAsFixed(1);
+    return isTamil ? '$label கிமீ' : '$label km';
+  }
+  return '$meters m';
+}
+
+double _zoomForZoneRadius(double radiusMeters) {
+  if (radiusMeters <= 400) return 15.0;
+  if (radiusMeters <= 1000) return 13.8;
+  if (radiusMeters <= 2500) return 12.6;
+  if (radiusMeters <= 6000) return 11.4;
+  if (radiusMeters <= 12000) return 10.4;
+  return 9.6;
+}
 
 /// Production Phase 2 Safety Screen — real Alerts, Geofences (flutter_map),
 /// Rules (Overspeed, Night-Guard, Theft, Tamper), and Trusted Family Contacts
@@ -270,7 +290,7 @@ class _SafetyScreenState extends State<SafetyScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(g.name, style: c.display(15)),
-                          Text('${g.radiusM} m • ${g.alertOnEnter ? "Enter" : ""}${g.alertOnEnter && g.alertOnExit ? " & " : ""}${g.alertOnExit ? "Exit" : ""}', style: c.body(12)),
+                          Text('${formatZoneRadius(g.radiusM, isTamil: s.isTamil)} • ${g.alertOnEnter ? "Enter" : ""}${g.alertOnEnter && g.alertOnExit ? " & " : ""}${g.alertOnExit ? "Exit" : ""}', style: c.body(12)),
                         ],
                       ),
                     ),
@@ -534,7 +554,12 @@ class _AddGeofenceSheet extends StatefulWidget {
 }
 
 class _AddGeofenceSheetState extends State<_AddGeofenceSheet> {
+  static const double _minRadius = 50;
+  static const double _maxRadius = 20000;
+
   final _nameCtrl = TextEditingController();
+  final _radiusCtrl = TextEditingController(text: '300');
+  final MapController _previewController = MapController();
   late LatLng _center = widget.initialCenter;
   double _radius = 300;
   bool _saving = false;
@@ -543,7 +568,23 @@ class _AddGeofenceSheetState extends State<_AddGeofenceSheet> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _radiusCtrl.dispose();
+    _previewController.dispose();
     super.dispose();
+  }
+
+  void _setRadius(double meters, {bool updateText = true}) {
+    final clamped = meters.clamp(_minRadius, _maxRadius);
+    setState(() {
+      _radius = clamped;
+      _error = null;
+      if (updateText) {
+        _radiusCtrl.text = clamped.round().toString();
+      }
+    });
+    try {
+      _previewController.move(_center, _zoomForZoneRadius(clamped));
+    } catch (_) {}
   }
 
   @override
@@ -564,7 +605,8 @@ class _AddGeofenceSheetState extends State<_AddGeofenceSheet> {
             VehicleMapCard(
               liveState: null,
               fallbackCenter: _center,
-              zoom: 14,
+              mapController: _previewController,
+              zoom: _zoomForZoneRadius(_radius),
               height: 180,
               colors: c,
               strings: s,
@@ -580,10 +622,59 @@ class _AddGeofenceSheetState extends State<_AddGeofenceSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text('${s.isTamil ? "ஆரம்" : "Radius"}: ${_radius.round()} m', style: c.body(12.5, color: c.textPrimary)),
-            Slider(min: 100, max: 2000, divisions: 19, value: _radius, onChanged: (v) => setState(() => _radius = v)),
-            if (_error != null) Text(_error!, style: c.body(12, color: c.danger)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${s.isTamil ? "ஆரம்" : "Radius"}: ${formatZoneRadius(_radius.round(), isTamil: s.isTamil)}',
+                    style: c.body(13, weight: FontWeight.w700, color: c.textPrimary),
+                  ),
+                ),
+                SizedBox(
+                  width: 118,
+                  child: TextField(
+                    controller: _radiusCtrl,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: s.isTamil ? 'மீட்டர்' : 'Meters',
+                      hintText: '50–20000',
+                    ),
+                    onChanged: (val) {
+                      final parsed = int.tryParse(val);
+                      if (parsed != null && parsed >= _minRadius && parsed <= _maxRadius) {
+                        _setRadius(parsed.toDouble(), updateText: false);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              min: _minRadius,
+              max: _maxRadius,
+              divisions: 399,
+              value: _radius,
+              onChanged: (v) => _setRadius(v),
+            ),
+            Wrap(
+              spacing: 6,
+              children: [300, 1000, 5000, 10000, 20000].map((m) {
+                final sel = _radius.round() == m;
+                return ChoiceChip(
+                  label: Text(formatZoneRadius(m, isTamil: s.isTamil)),
+                  selected: sel,
+                  selectedColor: c.primarySoft,
+                  onSelected: (_) => _setRadius(m.toDouble()),
+                );
+              }).toList(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 6),
+              Text(_error!, style: c.body(12, color: c.danger)),
+            ],
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
@@ -592,7 +683,14 @@ class _AddGeofenceSheetState extends State<_AddGeofenceSheet> {
                     ? null
                     : () async {
                         if (_nameCtrl.text.trim().isEmpty) {
-                          setState(() => _error = 'Enter a zone name.');
+                          setState(() => _error = s.isTamil ? 'எல்லை பெயரை உள்ளிடவும்.' : 'Enter a zone name.');
+                          return;
+                        }
+                        final typed = int.tryParse(_radiusCtrl.text.trim());
+                        if (typed == null || typed < _minRadius || typed > _maxRadius) {
+                          setState(() => _error = s.isTamil
+                              ? 'ஆரம் 50 முதல் 20000 மீட்டர் (20 கிமீ) வரை இருக்க வேண்டும்.'
+                              : 'Radius must be between 50 m and 20,000 m (20 km).');
                           return;
                         }
                         setState(() => _saving = true);
@@ -601,7 +699,7 @@ class _AddGeofenceSheetState extends State<_AddGeofenceSheet> {
                             'name': _nameCtrl.text.trim(),
                             'center_lat': _center.latitude,
                             'center_lon': _center.longitude,
-                            'radius_m': _radius.round(),
+                            'radius_m': typed,
                             'alert_on_enter': true,
                             'alert_on_exit': true,
                           });

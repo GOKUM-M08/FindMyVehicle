@@ -23,7 +23,7 @@ class GeofenceCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=60)
     center_lat: float = Field(..., ge=-90, le=90)
     center_lon: float = Field(..., ge=-180, le=180)
-    radius_m: int = Field(..., ge=50, le=50000)
+    radius_m: int = Field(..., ge=50, le=20000)
     alert_on_enter: bool = True
     alert_on_exit: bool = True
     is_active: bool = True
@@ -31,7 +31,7 @@ class GeofenceCreate(BaseModel):
 
 class GeofenceUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=60)
-    radius_m: Optional[int] = Field(None, ge=50, le=50000)
+    radius_m: Optional[int] = Field(None, ge=50, le=20000)
     alert_on_enter: Optional[bool] = None
     alert_on_exit: Optional[bool] = None
     is_active: Optional[bool] = None

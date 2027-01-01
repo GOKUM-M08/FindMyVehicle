@@ -60,16 +60,7 @@ ColorFilter _darkOsmFilter() => const ColorFilter.matrix([
 Widget _buildOsmAttribution(AuroraColors c, AppStrings s) {
   return Align(
     alignment: Alignment.bottomRight,
-    child: Container(
-      margin: const EdgeInsets.all(6),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: c.surface.withValues(alpha: 0.88),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: c.border),
-      ),
-      child: Text(s.osmAttribution, style: c.body(9, weight: FontWeight.w500)),
-    ),
+    child: OsmAttributionBadge(colors: c),
   );
 }
 
@@ -180,6 +171,7 @@ CameraFit? _buildBoundsFit(List<LatLng> points, EdgeInsets padding) {
 class AllCarsMapPreview extends StatefulWidget {
   final List<Vehicle> vehicles;
   final Map<String, VehicleLiveState> liveStates;
+  final List<CircleMarker>? circles;
   final String? selectedVehicleId;
   final AuroraColors colors;
   final AppStrings strings;
@@ -191,6 +183,7 @@ class AllCarsMapPreview extends StatefulWidget {
     super.key,
     required this.vehicles,
     required this.liveStates,
+    this.circles,
     this.selectedVehicleId,
     required this.colors,
     required this.strings,
@@ -288,6 +281,8 @@ class _AllCarsMapPreviewState extends State<AllCarsMapPreview> {
                       color: c.mapBg,
                       child: CustomPaint(painter: _MapFallbackGridPainter(c)),
                     ),
+                  if (widget.circles != null && widget.circles!.isNotEmpty)
+                    CircleLayer(circles: widget.circles!),
                   MarkerLayer(
                     markers: located.map((entry) {
                       final (v, live) = entry;
